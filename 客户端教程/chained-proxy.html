@@ -1,0 +1,913 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Clash Verge Rev 链式代理实操教程：详解 Mihomo 内核 dialer-proxy 参数原理、JavaScript 全局扩展覆写脚本编写、中转与落地分组绑定、延迟叠加计算及 UDP 转发排错指南。">
+  <link rel="canonical" href="https://bobo7.cc/%E5%AE%A2%E6%88%B7%E7%AB%AF%E6%95%99%E7%A8%8B/chained-proxy.html">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Clash Verge Rev 链式代理实操：dialer-proxy 覆写脚本与多跳延迟优化 | BoBo 博客">
+  <meta property="og:description" content="Clash Verge Rev 链式代理实操教程：详解 Mihomo 内核 dialer-proxy 参数原理、JavaScript 全局扩展覆写脚本编写、中转与落地分组绑定、延迟叠加计算及 UDP 转发排错指南。">
+  <meta property="og:url" content="https://bobo7.cc/%E5%AE%A2%E6%88%B7%E7%AB%AF%E6%95%99%E7%A8%8B/chained-proxy.html">
+  <meta property="og:site_name" content="BoBo 博客">
+  <meta property="og:image" content="https://bobo7.cc/assets/logo.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Clash Verge Rev 链式代理实操：dialer-proxy 覆写脚本与多跳延迟优化 | BoBo 博客">
+  <meta name="twitter:description" content="Clash Verge Rev 链式代理实操教程：详解 Mihomo 内核 dialer-proxy 参数原理、JavaScript 全局扩展覆写脚本编写、中转与落地分组绑定、延迟叠加计算及 UDP 转发排错指南。">
+  <meta name="twitter:image" content="https://bobo7.cc/assets/logo.webp">
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Clash Verge Rev 链式代理实操：dialer-proxy 覆写脚本与多跳延迟优化 | BoBo 博客",
+  "description": "Clash Verge Rev 链式代理实操教程：详解 Mihomo 内核 dialer-proxy 参数原理、JavaScript 全局扩展覆写脚本编写、中转与落地分组绑定、延迟叠加计算及 UDP 转发排错指南。",
+  "url": "https://bobo7.cc/%E5%AE%A2%E6%88%B7%E7%AB%AF%E6%95%99%E7%A8%8B/chained-proxy.html",
+  "datePublished": "2026-12-01T15:40:00+08:00",
+  "dateModified": "2026-12-01T15:40:00+08:00",
+  "author": {
+    "@type": "Organization",
+    "name": "BoBo 博客",
+    "url": "https://bobo7.cc/"
+  },
+  "publisher": {
+    "@type": "Organization",
+    "name": "BoBo 博客",
+    "logo": {
+      "@type": "ImageObject",
+      "url": "https://bobo7.cc/assets/logo.webp"
+    }
+  }
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "首页",
+      "item": "https://bobo7.cc/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "客户端教程",
+      "item": "https://bobo7.cc/tutorial.html"
+    },
+    {
+      "@type": "ListItem",
+      "position": 3,
+      "name": "Clash Verge Rev 链式代理实操：dialer-proxy 覆写脚本与多跳延迟优化",
+      "item": "https://bobo7.cc/%E5%AE%A2%E6%88%B7%E7%AB%AF%E6%95%99%E7%A8%8B/chained-proxy.html"
+    }
+  ]
+}
+  </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Q: Mihomo 中的 dialer-proxy 与旧版 relay 策略组有什么区别？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "relay 组在 Mihomo 较新内核中已被标记为废弃，且不支持灵活搭配自动测速或负载均衡组；dialer-proxy 直接挂载在落地节点属性上，既能绑定具体前置节点，也能绑定整个前置策略组，兼容性与维护性全面领先。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Q: 订阅每次自动更新后，手改的 dialer-proxy 字段会不会被覆盖？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "如果直接修改订阅源文件，下次更新确实会被覆盖。正确做法是在 Clash Verge Rev 的“订阅 -> 全局扩展脚本”中编写 JavaScript 覆写函数，订阅更新时会自动重新注入落地节点与 dialer-proxy 绑定关系。"
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Q: 链式连接成功后延迟变高了，属于正常现象吗？",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "属于正常物理现象。双跳总延迟约等于本地到前置节点延迟加上前置节点到落地节点延迟。只要不跨洲绕路，一般总延迟可控制在 140ms 至 220ms 之间，日常网页与高清视频依然流畅。"
+      }
+    }
+  ]
+}
+  </script>
+
+  <title>Clash Verge Rev 链式代理实操：dialer-proxy 覆写脚本与多跳延迟优化 | BoBo 博客</title>
+  <link rel="icon" href="../assets/logo.webp">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+
+  <style>
+    :root,
+    [data-theme="light"] {
+      --bg: #f5f7fb;
+      --bg-deep: #e9eef6;
+      --surface: rgba(255, 255, 255, 0.85);
+      --surface-soft: rgba(255, 255, 255, 0.6);
+      --surface-glass: rgba(250, 252, 255, 0.82);
+      --card-bg: rgba(255, 255, 255, 0.9);
+      --card-border: rgba(38, 55, 83, 0.14);
+      --line: rgba(38, 55, 83, 0.12);
+      --line-strong: rgba(38, 55, 83, 0.22);
+      --text: #172235;
+      --muted: #627087;
+      --dim: #8a96a8;
+      --signal: #168b79;
+      --signal-bright: #0b6e61;
+      --signal-glow: rgba(22, 139, 121, 0.2);
+      --amber: #b07d1a;
+      --violet: #6c63d8;
+      --max: 1200px;
+      --font-sans: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --header-bg: rgba(245, 247, 251, 0.85);
+    }
+
+    [data-theme="dark"] {
+      --bg: #07110f;
+      --bg-deep: #040907;
+      --surface: #0b1714;
+      --surface-soft: #0e1e1a;
+      --surface-glass: rgba(11, 23, 20, 0.72);
+      --card-bg: rgba(14, 30, 26, 0.65);
+      --card-border: rgba(194, 230, 217, 0.12);
+      --line: rgba(194, 230, 217, 0.14);
+      --line-strong: rgba(194, 230, 217, 0.28);
+      --text: #edf5f0;
+      --muted: #94a8a0;
+      --dim: #5f746c;
+      --signal: #9ff0c9;
+      --signal-bright: #d1ffe5;
+      --signal-glow: rgba(159, 240, 201, 0.25);
+      --amber: #ebd88e;
+      --violet: #8999ff;
+      --max: 1200px;
+      --font-sans: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --header-bg: rgba(7, 17, 15, 0.82);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; background: var(--bg-deep); }
+    body {
+      min-width: 320px;
+      margin: 0;
+      color: var(--text);
+      background: var(--bg);
+      font-family: var(--font-sans);
+      line-height: 1.75;
+      transition: background .3s ease, color .3s ease;
+    }
+
+    .wrap {
+      width: min(var(--max), calc(100% - 48px));
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--header-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+    }
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 70px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 19px;
+      letter-spacing: -0.02em;
+    }
+    .brand-image {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      object-fit: cover;
+    }
+    .brand-name small {
+      margin-left: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      color: var(--signal);
+      border: 1px solid var(--line-strong);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .site-nav {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      margin-left: auto;
+    }
+    .site-nav a {
+      position: relative;
+      padding: 6px 0;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: color .2s ease;
+    }
+    .site-nav a:hover,
+    .site-nav a.active {
+      color: var(--text);
+    }
+    .site-nav a::after {
+      content: "";
+      position: absolute;
+      right: 0; bottom: 0; left: 0;
+      height: 1.5px;
+      background: var(--signal);
+      transform: scaleX(0);
+      transition: transform .2s ease;
+    }
+    .site-nav a:hover::after,
+    .site-nav a.active::after {
+      transform: scaleX(1);
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .theme-toggle,
+    .header-cta {
+      width: 38px;
+      height: 38px;
+      border-radius: 8px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface-soft);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      text-decoration: none;
+      transition: border-color .2s ease;
+    }
+    .theme-toggle:hover,
+    .header-cta:hover {
+      border-color: var(--signal);
+    }
+
+    /* Breadcrumbs */
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--muted);
+      margin: 28px 0 16px;
+    }
+    .breadcrumb a {
+      color: var(--muted);
+      text-decoration: none;
+      transition: color .2s ease;
+    }
+    .breadcrumb a:hover {
+      color: var(--signal);
+    }
+    .breadcrumb span {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    /* Article Hero */
+    .article-hero {
+      padding: 10px 0 32px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 36px;
+    }
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: rgba(22, 139, 121, 0.12);
+      color: var(--signal);
+      border: 1px solid var(--signal-glow);
+    }
+    .article-title {
+      font-size: clamp(26px, 3.5vw, 36px);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 0 0 14px;
+      line-height: 1.3;
+    }
+    .article-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 20px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .article-meta span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Article Layout (Main + Sidebar) */
+    .article-container {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 260px;
+      gap: 48px;
+      margin-bottom: 80px;
+    }
+
+    /* Content Typography */
+    .article-body {
+      font-size: 15.5px;
+      line-height: 1.85;
+      color: var(--text);
+    }
+    .article-body h2 {
+      font-size: 22px;
+      font-weight: 700;
+      margin: 44px 0 18px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .article-body h3 {
+      font-size: 17.5px;
+      font-weight: 600;
+      margin: 30px 0 12px;
+      color: var(--text);
+    }
+    .article-body p {
+      margin: 0 0 18px;
+      color: var(--text);
+      opacity: 0.95;
+    }
+    .article-body ul,
+    .article-body ol {
+      margin: 0 0 22px 24px;
+      padding: 0;
+    }
+    .article-body li {
+      margin-bottom: 10px;
+    }
+    .article-body strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+    .article-body code {
+      font-family: var(--font-mono);
+      background: var(--surface-soft);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 13.5px;
+      border: 1px solid var(--line);
+    }
+    pre {
+      background: var(--surface-soft);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.6;
+      margin: 0 0 20px;
+    }
+
+    /* Comparison Table */
+    .article-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 24px 0;
+      font-size: 14px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .article-table th,
+    .article-table td {
+      padding: 12px 16px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+    }
+    .article-table th {
+      background: var(--surface-soft);
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    /* Callout & Alert Box */
+    .callout {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-left: 4px solid var(--signal);
+      border-radius: 10px;
+      padding: 18px 22px;
+      margin: 24px 0;
+      font-size: 14.5px;
+    }
+    .callout.tip {
+      border-left-color: var(--signal);
+    }
+    .callout.warn {
+      border-left-color: var(--amber);
+    }
+    .callout h4 {
+      margin: 0 0 8px;
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Step Card */
+    .step-box {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 24px;
+      margin: 24px 0;
+    }
+    .step-box-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .step-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--signal);
+      color: #040907;
+      font-size: 13px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .step-box-header h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+
+    /* Sidebar / TOC */
+    .sidebar {
+      position: sticky;
+      top: 96px;
+      height: fit-content;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .toc-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .toc-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      font-size: 13px;
+    }
+    .toc-list li {
+      margin-bottom: 8px;
+    }
+    .toc-list a {
+      color: var(--muted);
+      text-decoration: none;
+      transition: color .2s ease;
+      display: block;
+      line-height: 1.5;
+    }
+    .toc-list a:hover {
+      color: var(--signal);
+    }
+
+    /* Bottom Action Banner */
+    .action-banner {
+      background: linear-gradient(135deg, rgba(22, 139, 121, 0.12), transparent);
+      border: 1px solid var(--signal-glow);
+      border-radius: 12px;
+      padding: 32px;
+      margin-top: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .action-banner-text h3 {
+      margin: 0 0 6px;
+      font-size: 19px;
+    }
+    .action-banner-text p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .btn-group {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: all .2s ease;
+    }
+    .btn.primary {
+      background: var(--signal);
+      color: #040907;
+    }
+    .btn.primary:hover {
+      filter: brightness(1.1);
+      box-shadow: 0 0 16px var(--signal-glow);
+    }
+    .btn.secondary {
+      background: var(--surface-soft);
+      color: var(--text);
+      border: 1px solid var(--line-strong);
+    }
+    .btn.secondary:hover {
+      border-color: var(--signal);
+    }
+
+    /* Floating Back to Top Button */
+    .back-to-top {
+      position: fixed;
+      right: 28px;
+      bottom: 28px;
+      z-index: 99;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: var(--card-bg);
+      border: 1px solid var(--line-strong);
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(16px);
+      transition: opacity .25s ease, transform .25s ease, border-color .2s ease, background-color .2s ease;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.12);
+    }
+    .back-to-top.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+    .back-to-top:hover {
+      border-color: var(--signal);
+      color: var(--signal);
+    }
+
+    /* Responsive */
+    @media (max-width: 900px) {
+      .article-container {
+        grid-template-columns: 1fr;
+      }
+      .sidebar {
+        display: none;
+      }
+    }
+    @media (max-width: 640px) {
+      .site-nav {
+        display: none;
+      }
+      .action-banner {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+  </style>
+  <link rel="stylesheet" href="../assets/site-navigation.css">
+</head>
+
+<body>
+  <!-- Header -->
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="../index.html" aria-label="BoBo 博客首页">
+        <img class="brand-image" src="../assets/logo.webp" alt="BoBo Logo">
+        <span class="brand-name">BoBo<small>BLOG</small></span>
+      </a>
+
+      <nav class="site-nav" aria-label="页面导航">
+        <a href="../index.html">首页</a>
+        <a href="../recommend.html">机场推荐</a>
+        <a href="../review.html">机场评测</a>
+        <a class="active" aria-current="page" href="../tutorial.html">客户端教程</a>
+        <a href="../tools.html">实用工具</a>
+        <a href="../about.html">关于</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="theme-toggle" id="themeToggle" aria-label="切换明暗主题" title="切换暗黑/明亮毛玻璃主题">
+          <i data-lucide="moon"></i>
+        </button>
+        <a class="header-cta" href="https://t.me/wanfengzn7" target="_blank" rel="noopener noreferrer" title="Telegram 交流群 / 频道" aria-label="Telegram">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <path d="m20.665 3.717-17.73 6.837c-1.21.486-1.203 1.161-.222 1.462l4.552 1.42 10.532-6.645c.498-.303.953-.14.579.192l-8.533 7.701h-.002l-.313 4.671c.458 0 .66-.21.916-.457l2.199-2.138 4.574 3.379c.843.465 1.448.225 1.658-.783l3.003-14.153c.307-1.232-.47-1.79-1.213-1.469z" />
+          </svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Breadcrumb -->
+    <div class="breadcrumb">
+      <a href="../index.html">首页</a> / <a href="../tutorial.html">客户端教程</a> / <span>Clash Verge Rev 链式代理实操</span>
+    </div>
+
+    <!-- Article Hero -->
+    <header class="article-hero">
+      <div class="tag-row">
+        <span class="badge"><i data-lucide="layers"></i> Mihomo 内核进阶</span>
+        <span class="badge"><i data-lucide="code-2"></i> dialer-proxy 覆写脚本</span>
+        <span class="badge"><i data-lucide="shield-check"></i> 多跳延迟与 UDP 调优</span>
+      </div>
+      <h1 class="article-title">Clash Verge Rev 链式代理实操：dialer-proxy 覆写脚本与多跳延迟优化</h1>
+      <div class="article-meta">
+        <span><i data-lucide="calendar"></i> 2026-12-01 更新</span>
+        <span><i data-lucide="cpu"></i> 适用 Clash Verge Rev / Mihomo</span>
+        <span><i data-lucide="terminal"></i> 含全局 JS 自动化模板</span>
+      </div>
+    </header>
+
+    <!-- Article Content Grid -->
+    <div class="article-container">
+      <article class="article-body">
+        <p>
+          对于尚未安装桌面端基础环境的用户，建议先阅读 <a href="clash-verge.html">Clash Verge Rev 深度图文配置教程</a> 完成订阅导入与 TUN 模式基础设置。在日常高阶使用场景中，很多用户会遇到这样一个需求：手头既有一份稳定的常规订阅提供高速跨境传输，又另外准备了一台独享静态落地节点（如原生自建节点或干净双 ISP 出口）用来访问对 IP 质量极其敏感的服务。此时，利用 Mihomo 内核的 <code>dialer-proxy</code> 机制搭建双跳链式转发，是最优雅的解法。
+        </p>
+
+        <div class="callout tip">
+          <h4><i data-lucide="info"></i> 为什么不再推荐使用旧版 relay 策略组？</h4>
+          <p>
+            早期 Clash 时代常用的 <code>type: relay</code> 策略组在 Mihomo 现代内核中已被逐步淘汰。主要原因在于 <code>relay</code> 仅支持按固定顺序串联节点，无法直接引用 <code>url-test</code> 自动测速组作为第一跳入口；而 <code>dialer-proxy</code> 可以直接将某个策略组设为前置拨号通道，入口故障时能自动切换，灵活性高出数倍。
+          </p>
+        </div>
+
+        <h2 id="principle"><i data-lucide="git-merge"></i> 一、dialer-proxy 底层工作原理</h2>
+        <p>
+          在单跳模式下，客户端会直接通过本地物理网卡向目标节点 IP 发起 TCP 或 QUIC 握手。而当我们在某个落地节点（Exit）的配置体中加入 <code>dialer-proxy: "前置中转组"</code> 后，Mihomo 内核会改写底层的拨号行为：
+        </p>
+        <ul>
+          <li><strong>第一阶段（建立前置隧道）</strong>：内核先读取 <code>前置中转组</code> 当前选中的低延迟节点，建立本地到中转服务器的加密连接；</li>
+          <li><strong>第二阶段（隧道内嵌套握手）</strong>：内核不再直连落地节点的公网 IP，而是将去往落地节点的握手数据包直接塞入第一阶段的隧道内部，由中转服务器代为转发至落地节点；</li>
+          <li><strong>第三阶段（出口放行）</strong>：目标网站（如 AI 工具或银行站点）仅能看到第二跳落地节点的 IP 地址，彻底屏蔽第一跳出口特征。</li>
+        </ul>
+
+        <h2 id="yaml-syntax"><i data-lucide="file-code"></i> 二、标准 YAML 节点语法对照</h2>
+        <p>
+          以最常见的 SOCKS5 或 VLESS 落地节点为例，在 Mihomo 配置的 <code>proxies</code> 段落中，只需要补充一行 <code>dialer-proxy</code> 字段即可完成绑定。注意：值必须精确匹配已存在的节点名称或策略组名称（区分大小写与空格）。
+        </p>
+        <pre><code>proxies:
+  - name: "静态落地出口-US"
+    type: socks5
+    server: 198.51.100.25
+    port: 10808
+    username: "user_demo"
+    password: "strong_password"
+    udp: true
+    dialer-proxy: "前置高速入口组"</code></pre>
+
+        <div class="callout warn">
+          <h4><i data-lucide="alert-triangle"></i> 切勿直接手动修改订阅原始 YAML</h4>
+          <p>
+            绝大多数订阅链接每隔 12～24 小时会自动拉取远程配置覆写本地文件。如果你直接编辑了订阅 YAML，下次更新后自建落地节点和 <code>dialer-proxy</code> 设置就会全部消失。正确做法是使用 Clash Verge Rev 的<strong>全局扩展脚本（Script）</strong>动态注入。
+          </p>
+        </div>
+
+        <h2 id="js-override"><i data-lucide="code-2"></i> 三、Clash Verge Rev 全局扩展脚本实战</h2>
+        <p>
+          在客户端左侧进入 <strong>【订阅 (Profiles)】</strong>，右键点击正在使用的配置文件，选择 <strong>【编辑扩展脚本】</strong>（或创建全局扩展脚本），粘贴以下经过生产验证的 JavaScript 模板。该脚本会在每次订阅更新后自动执行三件事：注入落地节点、创建独立的前置中转组、并将特定分流组指向落地节点。
+        </p>
+        <pre><code>function main(config) {
+  // 1. 定义自建静态落地节点
+  const exitNode = {
+    name: "静态落地出口-US",
+    type: "socks5",
+    server: "198.51.100.25",
+    port: 10808,
+    username: "user_demo",
+    password: "strong_password",
+    udp: true,
+    "dialer-proxy": "前置中转入口"
+  };
+
+  config.proxies = config.proxies || [];
+  config.proxies.push(exitNode);
+
+  // 2. 筛选订阅中的低倍率高速节点作为第一跳前置入口
+  const transitCandidates = config.proxies
+    .filter(p => p.name !== exitNode.name && /香港|日本|新加坡|美西/i.test(p.name))
+    .map(p => p.name);
+
+  config["proxy-groups"] = config["proxy-groups"] || [];
+  config["proxy-groups"].unshift({
+    name: "前置中转入口",
+    type: "select",
+    proxies: transitCandidates.length ? transitCandidates : ["DIRECT"]
+  });
+
+  // 3. 创建链式专用策略组供分流规则调用
+  config["proxy-groups"].unshift({
+    name: "链式纯净出口",
+    type: "select",
+    proxies: ["静态落地出口-US", "DIRECT"]
+  });
+
+  return config;
+}</code></pre>
+
+        <div class="step-box">
+          <div class="step-box-header">
+            <span class="step-badge">1</span>
+            <h3>启用脚本并验证节点拓扑</h3>
+          </div>
+          <ol>
+            <li>保存扩展脚本后，返回【订阅】页面确认该配置卡片已重新加载生效；</li>
+            <li>切换到左侧【代理 (Proxies)】面板，此时顶部应当出现 <code>链式纯净出口</code> 与 <code>前置中转入口</code> 两个新策略组；</li>
+            <li>在 <code>前置中转入口</code> 中选定延迟最低的中转线路，在 <code>链式纯净出口</code> 中选定 <code>静态落地出口-US</code>；</li>
+            <li>点击 <code>静态落地出口-US</code> 右侧的延迟测试按钮，若能正常返回毫秒数（而非 Timeout），即代表双跳隧道已成功打通。</li>
+          </ol>
+        </div>
+
+        <h2 id="latency-tuning"><i data-lucide="gauge"></i> 四、多跳延迟叠加评估与 UDP 优化</h2>
+        <p>
+          链式转发本质上是两段物理路由的串联，总往返时延遵循近似叠加规律（<code>RTT_总 ≈ RTT_本地到入口 + RTT_入口到落地</code>）。为了获得最佳响应体验，请遵循以下调优原则：
+        </p>
+        <table class="article-table">
+          <thead>
+            <tr>
+              <th>优化项</th>
+              <th>推荐配置策略</th>
+              <th>实际收益说明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>同区域就近中转</td>
+              <td>美西落地配美西/日本入口；欧洲落地配香港/新加坡转欧线</td>
+              <td>消除跨洲折返，通常可将总延迟压低 60ms～110ms</td>
+            </tr>
+            <tr>
+              <td>DNS 规则尊重</td>
+              <td>在配置中开启 <code>dns.respect-rules: true</code></td>
+              <td>确保落地域名解析与目标流量走同一出口，避免解析错位</td>
+            </tr>
+            <tr>
+              <td>UDP 转发开关</td>
+              <td>前置与落地节点均显式声明 <code>udp: true</code></td>
+              <td>保障 HTTP/3 (QUIC) 与语音/视频通话在双跳下正常连通</td>
+            </tr>
+            <tr>
+              <td>跳过本地大流量</td>
+              <td>仅对高敏目标域名指向 <code>链式纯净出口</code></td>
+              <td>视频下载与系统更新走常规单跳，避免双跳链路带宽浪费</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h2 id="troubleshooting"><i data-lucide="wrench"></i> 五、常见报错与快速排查</h2>
+        <div class="callout tip">
+          <h4>Q: 测速前置节点正常，但测试“静态落地出口-US”始终显示 Timeout？</h4>
+          <p>
+            请依次核对三点：1. <code>dialer-proxy</code> 的字符串是否与策略组名一字不差；2. 落地服务器的防火墙是否放行了对应端口（例如 10808）；3. 第一跳中转节点本身是否禁用了连接非常规高位端口的策略（部分中转线路仅开放常见 443/80/8443 等出口端口，此时建议将落地机监听端口改为 <code>443</code> 或 <code>8443</code>）。
+          </p>
+        </div>
+        <div class="callout tip">
+          <h4>Q: 开启链式代理后，怎样确认流量真的从第二跳发出？</h4>
+          <p>
+            请前往本站 <a href="../tools.html">实用工具箱</a> 中的 IP 检测与 BrowserLeaks 专项页面，核对页面展示的公网 IP 与 ASN 运营商名称。只要显示为第二跳落地机信息，且 DNS Servers 列表中未出现国内运营商地址，即说明配置完全生效。
+          </p>
+        </div>
+
+        <!-- Bottom Banner -->
+        <div class="action-banner">
+          <div class="action-banner-text">
+            <h3>需要验证多跳出口纯净度与 DNS 防漏状态？</h3>
+            <p>使用实用工具页中的 IP 检测与丢包排查工具，快速确认链式隧道运行质量。</p>
+          </div>
+          <div class="btn-group">
+            <a class="btn primary" href="../tools.html">
+              前往实用工具箱
+            </a>
+            <a class="btn secondary" href="clash-verge.html">
+              查看 Clash Verge 基础教程
+            </a>
+          </div>
+        </div>
+      </article>
+
+      <!-- Sidebar Table of Contents -->
+      <aside class="sidebar">
+        <div class="toc-title">
+          <i data-lucide="align-left"></i> 本文目录
+        </div>
+        <ul class="toc-list">
+          <li><a href="#principle">一、dialer-proxy 底层原理</a></li>
+          <li><a href="#yaml-syntax">二、标准 YAML 节点语法对照</a></li>
+          <li><a href="#js-override">三、Clash Verge 全局扩展脚本</a></li>
+          <li><a href="#latency-tuning">四、多跳延迟评估与 UDP 优化</a></li>
+          <li><a href="#troubleshooting">五、常见报错与快速排查</a></li>
+        </ul>
+      </aside>
+    </div>
+  </main>
+
+  <!-- Floating Back to Top Button -->
+  <button id="backToTop" class="back-to-top" aria-label="返回顶部" title="返回顶部">
+    <i data-lucide="chevron-up"></i>
+  </button>
+
+  <script>
+    lucide.createIcons();
+
+    // Theme Toggle
+    const themeBtn = document.getElementById('themeToggle');
+    const htmlEl = document.documentElement;
+    const savedTheme = localStorage.getItem('theme') || 'light';
+    htmlEl.setAttribute('data-theme', savedTheme);
+    updateThemeIcon(savedTheme);
+
+    themeBtn.addEventListener('click', () => {
+      const current = htmlEl.getAttribute('data-theme');
+      const next = current === 'dark' ? 'light' : 'dark';
+      htmlEl.setAttribute('data-theme', next);
+      localStorage.setItem('theme', next);
+      updateThemeIcon(next);
+    });
+
+    function updateThemeIcon(theme) {
+      themeBtn.innerHTML = theme === 'dark' ? '<i data-lucide="sun"></i>' : '<i data-lucide="moon"></i>';
+      lucide.createIcons();
+    }
+
+    // Back to top scroll listener
+    const backToTopBtn = document.getElementById('backToTop');
+    window.addEventListener('scroll', () => {
+      if (window.scrollY > 400) {
+        backToTopBtn.classList.add('show');
+      } else {
+        backToTopBtn.classList.remove('show');
+      }
+    }, { passive: true });
+
+    backToTopBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  </script>
+</body>
+</html>

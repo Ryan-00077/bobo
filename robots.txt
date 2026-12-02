@@ -2,6 +2,30 @@ User-agent: *
 Allow: /
 Disallow: /go/
 
+# AI Search & GEO Crawlers
+User-agent: GPTBot
+Allow: /
+Disallow: /go/
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /go/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /go/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /go/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /go/
+
+User-agent: Bingbot
+Allow: /
+Disallow: /go/
+
 # Sitemaps
 Sitemap: https://bobo7.cc/sitemap.xml
-

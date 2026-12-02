@@ -58,6 +58,7 @@
 
 - **Windows / macOS**：
   - Clash Verge Rev 配置指南：/客户端教程/clash-verge.html
+  - Clash Verge Rev 链式代理（dialer-proxy）实操：/客户端教程/chained-proxy.html
   - Sing-box 新一代通用核心指南：/客户端教程/sing-box.html
   - v2rayN Windows 经典客户端指南：/客户端教程/v2rayn.html
 - **iOS / iPadOS**：
@@ -70,7 +71,7 @@
 
 - **IP 纯净度与欺诈分查询**：Scamalytics（/实用工具教程/scamalytics.html）、IPinfo（/实用工具教程/ip-check.html）
 - **WebRTC 与真实 IP 泄漏排查**：BrowserLeaks（/实用工具教程/browserleaks.html）
-- **网络延迟与丢包多节点拨测**：ITDog（/实用工具教程/itdog.html）
+- **网络延迟与丢包多节点拨测**：ITDog（/实用工具教程/itdog.html）、MTR 路由丢包排查（/实用工具教程/packet-loss-test.html）
 - **下行与缓冲测速**：Fast.com（/实用工具教程/fast-com.html）
 - **订阅转换与规则定制**：Subconverter（/实用工具教程/subconverter.html）
 
